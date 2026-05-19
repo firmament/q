@@ -1,0 +1,40 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
+
+async function writeConfig(mockResponse: string): Promise<NodeJS.ProcessEnv> {
+  const xdg = await mkdtemp(join(tmpdir(), "q-cli-"));
+  const configDir = join(xdg, "q");
+  await mkdir(configDir, { recursive: true });
+  await writeFile(join(configDir, "config.json"), JSON.stringify({
+    defaultModel: "mock",
+    models: [{ name: "mock", apiKey: "test", baseUrl: "http://example.test/v1", model: "mock-model", timeoutMs: 2000, candidateCount: 2 }]
+  }));
+  return { ...process.env, XDG_CONFIG_HOME: xdg, Q_API_KEY: "test", Q_MOCK_RESPONSE: mockResponse };
+}
+
+test("CLI 生成候选命令并输出首条结果", async () => {
+  const env = await writeConfig('[{"command":"pwd","description":"显示当前目录"}]');
+  const result = spawnSync(process.execPath, ["dist/cli.js", "--print-command", "显示当前目录"], { env, encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), "pwd");
+});
+
+test("CLI explain 输出模型解释", async () => {
+  const env = await writeConfig("这是一个查看目录的命令。");
+  const result = spawnSync(process.execPath, ["dist/cli.js", "explain", "ls"], { env, encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /查看目录/);
+});
+
+test("CLI history 输出历史命令", async () => {
+  const env = await writeConfig('[{"command":"ls","description":"列出文件"}]');
+  const first = spawnSync(process.execPath, ["dist/cli.js", "--print-command", "列出文件"], { env, encoding: "utf8" });
+  assert.equal(first.status, 0, first.stderr);
+  const second = spawnSync(process.execPath, ["dist/cli.js", "history"], { env, encoding: "utf8" });
+  assert.equal(second.status, 0, second.stderr);
+  assert.equal(second.stdout.trim(), "ls");
+});

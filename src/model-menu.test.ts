@@ -1,0 +1,36 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { renderModelHome, __modelMenuTest } from "./model-menu.js";
+import type { AppConfig } from "./types.js";
+
+const config: AppConfig = {
+  defaultModel: "demo",
+  models: [{
+    name: "demo",
+    apiKey: "sk-1234567890",
+    baseUrl: "https://api.example.com/v1",
+    model: "demo-model",
+    timeoutMs: 15000,
+    candidateCount: 5
+  }]
+};
+
+test("渲染模型配置首页", () => {
+  const output = renderModelHome(config);
+  assert.match(output, /Model configuration/);
+  assert.doesNotMatch(output, /默认  模型/);
+  assert.doesNotMatch(output, /默认 demo/);
+  assert.match(output, /\[x\] 1\. demo/);
+  assert.match(output, /密钥 已配置/);
+  assert.match(output, /a 新增/);
+});
+
+test("模型状态校验", () => {
+  assert.equal(__modelMenuTest.modelStatus(config.models[0]!), "可用");
+  const original = process.env.Q_API_KEY;
+  process.env.Q_API_KEY = "env-key";
+  assert.equal(__modelMenuTest.modelStatus({ ...config.models[0]!, apiKey: undefined }), "可用");
+  delete process.env.Q_API_KEY;
+  assert.equal(__modelMenuTest.modelStatus({ ...config.models[0]!, apiKey: undefined }), "可用");
+  if (original) process.env.Q_API_KEY = original;
+});

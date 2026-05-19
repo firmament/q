@@ -1,0 +1,14 @@
+schema: spec-driven
+
+context: |
+  所有 OpenSpec 相关交流和产物必须使用简体中文，包括但不限于：回复、进度说明、澄清问题、proposal、design、spec、tasks、校验说明、归档说明和实现说明。
+
+rules:
+  proposal:
+    - 使用简体中文编写。
+  design:
+    - 使用简体中文编写。
+  specs:
+    - 使用简体中文编写。
+  tasks:
+    - 使用简体中文编写。
