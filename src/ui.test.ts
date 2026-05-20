@@ -114,3 +114,38 @@ test("未配置详情快捷键时 e 作为普通快捷键返回", async () => {
   assert.equal(result.shortcut, "e");
   assert.equal(result.value, "value");
 });
+
+test("成功确认时可关闭清屏", async () => {
+  const input = new PassThrough() as PassThrough & {
+    isTTY: boolean;
+    setRawMode: (mode: boolean) => void;
+    pause: () => PassThrough;
+    resume: () => PassThrough;
+  };
+  input.isTTY = true;
+  input.setRawMode = () => {};
+
+  const chunks: string[] = [];
+  const output = new Writable({
+    write(chunk, _encoding, callback) {
+      chunks.push(String(chunk));
+      callback();
+    }
+  }) as Writable & { isTTY: boolean };
+  output.isTTY = true;
+
+  const pending = selectList({
+    title: "测试",
+    items: [{ label: "选项", value: "value" }],
+    help: [],
+    input,
+    output,
+    clearOnSuccess: false
+  });
+  input.write("\r");
+  const result = await pending;
+
+  assert.equal(result.value, "value");
+  const clearOps = chunks.filter((chunk) => chunk.includes("\x1b[2J\x1b[H"));
+  assert.equal(clearOps.length, 1);
+});

@@ -29,6 +29,7 @@ export interface PickCandidateOptions {
   title?: string;
   prompt?: string;
   cwd?: string;
+  clearOnSuccess?: boolean;
 }
 
 export function renderCandidateScreen(candidates: ReviewedCandidate[], options: PickCandidateOptions = {}): string {
@@ -54,7 +55,8 @@ export async function pickCandidate(
     sectionTitle: "Suggestions",
     items: toItems(candidates),
     help: COMMAND_HELP,
-    detailShortcut: "e"
+    detailShortcut: "e",
+    clearOnSuccess: options.clearOnSuccess
   });
   if (result.cancelled) return undefined;
   return result.value;

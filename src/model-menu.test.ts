@@ -11,7 +11,7 @@ const config: AppConfig = {
     baseUrl: "https://api.example.com/v1",
     model: "demo-model",
     timeoutMs: 15000,
-    candidateCount: 5
+    candidateCount: 3
   }]
 };
 
@@ -33,4 +33,9 @@ test("模型状态校验", () => {
   delete process.env.Q_API_KEY;
   assert.equal(__modelMenuTest.modelStatus({ ...config.models[0]!, apiKey: undefined }), "可用");
   if (original) process.env.Q_API_KEY = original;
+});
+
+test("模型项详情显示候选数量", () => {
+  const items = __modelMenuTest.modelItems(config, new Map());
+  assert.match(items[0]?.detail ?? "", /候选 3/);
 });

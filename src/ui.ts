@@ -35,6 +35,7 @@ export interface ListScreen<T> {
   width?: number;
   color?: boolean;
   detailShortcut?: string;
+  clearOnSuccess?: boolean;
 }
 
 export interface SelectResult<T> {
@@ -202,6 +203,7 @@ export async function selectList<T>(screen: ListScreen<T>): Promise<SelectResult
   let selectedIndex = 0;
   let expanded = false;
   const detailShortcut = screen.detailShortcut;
+  const clearOnSuccess = screen.clearOnSuccess ?? true;
   const render = () => {
     clearScreen(output);
     output.write(renderListScreen({ ...screen, color: true }, selectedIndex, expanded));
@@ -226,7 +228,7 @@ export async function selectList<T>(screen: ListScreen<T>): Promise<SelectResult
         selectedIndex = (selectedIndex + 1) % screen.items.length;
         render();
       } else if (key.name === "enter") {
-        cleanup();
+        cleanup(clearOnSuccess);
         resolve({ value: screen.items[selectedIndex]?.value });
       } else if (key.name === "escape" || key.name === "ctrl-c") {
         cleanup(false);

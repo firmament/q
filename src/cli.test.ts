@@ -23,6 +23,22 @@ test("CLI 生成候选命令并输出首条结果", async () => {
   assert.equal(result.stdout.trim(), "pwd");
 });
 
+test("CLI 无参数时输出帮助并成功退出", () => {
+  const result = spawnSync(process.execPath, ["dist/cli.js"], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /q AI Shell 命令助手/);
+  assert.match(result.stdout, /q --trace "提示词"/);
+});
+
+test("CLI --trace 会打印请求追踪", async () => {
+  const env = await writeConfig('[{"command":"pwd","description":"显示当前目录"}]');
+  const result = spawnSync(process.execPath, ["dist/cli.js", "--trace", "--print-command", "显示当前目录"], { env, encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), "pwd");
+  assert.match(result.stderr, /\[trace\] request/);
+  assert.match(result.stderr, /\[trace\] response/);
+});
+
 test("CLI explain 输出模型解释", async () => {
   const env = await writeConfig("这是一个查看目录的命令。");
   const result = spawnSync(process.execPath, ["dist/cli.js", "explain", "ls"], { env, encoding: "utf8" });

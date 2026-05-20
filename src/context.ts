@@ -8,6 +8,10 @@ import type { ProjectInfo, ShellContext } from "./types.js";
 
 const execFileAsync = promisify(execFile);
 const SENSITIVE_PATTERN = /(password|passwd|token|secret|api[_-]?key|apikey|authorization)/i;
+const CONTEXT_CACHE_TTL_MS = 5000;
+const GIT_COMMAND_TIMEOUT_MS = 300;
+
+const shellContextCache = new Map<string, { expiresAt: number; value: ShellContext }>();
 
 export function detectShell(): string {
   if (platform() === "win32") return "powershell";
@@ -89,8 +93,8 @@ async function readPackageScripts(cwd: string): Promise<string[] | undefined> {
 async function gitInfo(cwd: string): Promise<ProjectInfo["git"] | undefined> {
   try {
     const [{ stdout: branch }, { stdout: status }] = await Promise.all([
-      execFileAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, timeout: 800 }),
-      execFileAsync("git", ["status", "--short"], { cwd, timeout: 800 })
+      execFileAsync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, timeout: GIT_COMMAND_TIMEOUT_MS }),
+      execFileAsync("git", ["status", "--short", "--untracked-files=no"], { cwd, timeout: GIT_COMMAND_TIMEOUT_MS })
     ]);
     return {
       branch: branch.trim(),
@@ -102,7 +106,11 @@ async function gitInfo(cwd: string): Promise<ProjectInfo["git"] | undefined> {
 }
 
 export async function collectProjectInfo(cwd = process.cwd()): Promise<ProjectInfo> {
-  const files = await listFiles(cwd);
+  const [files, packageScripts, git] = await Promise.all([
+    listFiles(cwd),
+    readPackageScripts(cwd),
+    gitInfo(cwd)
+  ]);
   const fileSet = new Set(files.map((file) => file.replace(/\/$/, "")));
   const types: string[] = [];
   if (fileSet.has("package.json")) types.push("node");
@@ -112,28 +120,36 @@ export async function collectProjectInfo(cwd = process.cwd()): Promise<ProjectIn
   if (fileSet.has("go.mod")) types.push("go");
   if (fileSet.has("Cargo.toml")) types.push("rust");
   if (fileSet.has("Dockerfile") || fileSet.has("docker-compose.yml") || fileSet.has("compose.yml")) types.push("docker");
-  const git = await gitInfo(cwd);
   if (git) types.push("git");
 
   return {
     types,
     files,
-    packageScripts: await readPackageScripts(cwd),
+    packageScripts,
     git
   };
 }
 
 export async function collectShellContext(cwd = process.cwd()): Promise<ShellContext> {
+  const cached = shellContextCache.get(cwd);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
   const shell = detectShell();
   const [history, project] = await Promise.all([
     readShellHistory(shell),
     collectProjectInfo(cwd)
   ]);
-  return {
+  const context = {
     cwd,
     platform: platform(),
     shell,
     history,
     project
   };
+  shellContextCache.set(cwd, {
+    value: context,
+    expiresAt: Date.now() + CONTEXT_CACHE_TTL_MS
+  });
+  return context;
 }

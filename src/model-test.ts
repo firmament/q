@@ -1,14 +1,31 @@
 import { endpoint } from "./ai.js";
 import { resolveApiKey, validateModel } from "./config.js";
 import type { ModelConfig } from "./types.js";
+import type { TraceOptions } from "./trace.js";
+import { traceLog } from "./trace.js";
 
 export interface ModelTestResult {
   ok: boolean;
   message: string;
 }
 
-export async function testModelConnection(model: ModelConfig): Promise<ModelTestResult> {
+export async function testModelConnection(model: ModelConfig, trace?: TraceOptions): Promise<ModelTestResult> {
   if (process.env.Q_MOCK_RESPONSE) {
+    traceLog(trace, "request", {
+      url: endpoint(model.baseUrl),
+      timeoutMs: model.timeoutMs || 30000,
+      model: model.model,
+      mocked: true,
+      body: {
+        messages: [{ role: "user", content: "ping" }]
+      }
+    });
+    traceLog(trace, "response", {
+      status: 200,
+      ok: true,
+      mocked: true,
+      body: process.env.Q_MOCK_RESPONSE
+    });
     return { ok: true, message: "连接测试成功。" };
   }
 
@@ -27,18 +44,31 @@ export async function testModelConnection(model: ModelConfig): Promise<ModelTest
   }
 
   try {
+    const requestBody = {
+      model: model.model,
+      messages: [{ role: "user", content: "ping" }],
+      temperature: 0,
+      max_tokens: 1
+    };
+    traceLog(trace, "request", {
+      url: requestUrl,
+      timeoutMs: model.timeoutMs || 30000,
+      model: model.model,
+      headers,
+      body: requestBody
+    });
     const res = await fetch(requestUrl, {
       method: "POST",
       headers,
-      body: JSON.stringify({
-        model: model.model,
-        messages: [{ role: "user", content: "ping" }],
-        temperature: 0,
-        max_tokens: 1
-      }),
+      body: JSON.stringify(requestBody),
       signal: AbortSignal.timeout(model.timeoutMs || 30000)
     });
     const text = await res.text();
+    traceLog(trace, "response", {
+      status: res.status,
+      ok: res.ok,
+      body: text
+    });
     if (!res.ok) {
       return { ok: false, message: `HTTP ${res.status} ${text.slice(0, 160)}` };
     }

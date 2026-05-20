@@ -5,6 +5,7 @@ import { testModelConnection } from "./model-test.js";
 import { confirmPrompt, isInteractiveTerminal, maskSecret, readForm, renderListScreen, selectList } from "./ui.js";
 import type { AppConfig, ModelConfig } from "./types.js";
 import type { HelpItem, ListItem } from "./ui.js";
+import type { TraceOptions } from "./trace.js";
 
 const MODEL_HELP: HelpItem[] = [
   { key: "↑↓", label: "选择" },
@@ -73,7 +74,7 @@ async function modelForm(existing?: ModelConfig): Promise<ModelConfig | undefine
     { name: "baseUrl", label: "Base URL（例如 https://api.openai.com/v1）", required: true, defaultValue: existing?.baseUrl },
     { name: "model", label: "模型名", required: true, defaultValue: existing?.model },
     { name: "timeoutMs", label: "超时时间毫秒", defaultValue: String(existing?.timeoutMs ?? 30000), validate: positiveNumber("超时时间必须是正数。") },
-    { name: "candidateCount", label: "默认候选数量", defaultValue: String(existing?.candidateCount ?? 5), validate: positiveNumber("候选数量必须是正数。") }
+    { name: "candidateCount", label: "默认候选数量", defaultValue: String(existing?.candidateCount ?? 3), validate: positiveNumber("候选数量必须是正数。") }
   ]);
   if (!fields) return undefined;
   return {
@@ -82,7 +83,7 @@ async function modelForm(existing?: ModelConfig): Promise<ModelConfig | undefine
     baseUrl: fields.baseUrl,
     model: fields.model,
     timeoutMs: numberOrDefault(fields.timeoutMs, 30000),
-    candidateCount: numberOrDefault(fields.candidateCount, 5)
+    candidateCount: numberOrDefault(fields.candidateCount, 3)
   };
 }
 
@@ -107,7 +108,7 @@ async function legacyTextMenu(): Promise<void> {
         const baseUrl = (await rl.question("Base URL：")).trim();
         const model = (await rl.question("模型名：")).trim();
         const timeout = await rl.question("超时时间毫秒（默认 15000）：");
-        const count = await rl.question("默认候选数量（默认 5）：");
+        const count = await rl.question("默认候选数量（默认 3）：");
         if (!name || !baseUrl || !model) throw new Error("配置名称、Base URL 和模型名不能为空。");
         config = upsertModel(config, {
           name,
@@ -115,7 +116,7 @@ async function legacyTextMenu(): Promise<void> {
           baseUrl,
           model,
           timeoutMs: numberOrDefault(timeout, 30000),
-          candidateCount: numberOrDefault(count, 5)
+          candidateCount: numberOrDefault(count, 3)
         });
         config.defaultModel = name;
       } else if (choice === "2") {
@@ -139,7 +140,7 @@ async function legacyTextMenu(): Promise<void> {
   }
 }
 
-export async function modelMenu(): Promise<void> {
+export async function modelMenu(trace?: TraceOptions): Promise<void> {
   if (!isInteractiveTerminal(input, output)) {
     await legacyTextMenu();
     return;
@@ -195,7 +196,7 @@ export async function modelMenu(): Promise<void> {
       await saveConfig(config);
     } else if (shortcut === "t" && current) {
       testMessages.set(current.name, "测试中...");
-      const result = await testModelConnection(current);
+      const result = await testModelConnection(current, trace);
       testMessages.set(current.name, result.ok ? "测试成功" : `测试失败：${result.message}`);
     } else if (!current && shortcut !== "a") {
       stderr.write("暂无模型配置，请按 a 新增。\n");

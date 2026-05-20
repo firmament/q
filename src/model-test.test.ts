@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { Writable } from "node:stream";
 import { testModelConnection } from "./model-test.js";
 
 test("连接测试成功", async () => {
@@ -49,6 +50,38 @@ test("连接测试允许 choices 中缺少 message.content", async () => {
       candidateCount: 1
     });
     assert.equal(result.ok, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("连接测试 trace 会打印请求和响应", async () => {
+  const originalFetch = globalThis.fetch;
+  const chunks: string[] = [];
+  const output = new Writable({
+    write(chunk, _encoding, callback) {
+      chunks.push(String(chunk));
+      callback();
+    }
+  });
+  globalThis.fetch = async () => new Response(JSON.stringify({ choices: [] }), {
+    status: 200,
+    headers: { "content-type": "application/json" }
+  });
+  try {
+    const result = await testModelConnection({
+      name: "trace",
+      baseUrl: "https://example.com/v1",
+      model: "demo",
+      apiKey: "ark-12345678",
+      timeoutMs: 100,
+      candidateCount: 1
+    }, { enabled: true, output });
+    assert.equal(result.ok, true);
+    const text = chunks.join("");
+    assert.match(text, /\[trace\] request/);
+    assert.match(text, /\[trace\] response/);
+    assert.doesNotMatch(text, /ark-12345678/);
   } finally {
     globalThis.fetch = originalFetch;
   }
