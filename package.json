@@ -1,8 +1,20 @@
 {
-  "name": "@local/q-ai-shell",
+  "name": "@firmament/q",
   "version": "0.1.0",
   "description": "AI shell command assistant with safe command suggestions.",
+  "license": "Apache-2.0",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/firmament/q"
+  },
+  "homepage": "https://github.com/firmament/q",
+  "bugs": {
+    "url": "https://github.com/firmament/q/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "bin": {
     "q": "./dist/cli.js"
   },
