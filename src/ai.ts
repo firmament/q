@@ -32,6 +32,12 @@ interface CandidateEnvelope {
   result?: Candidate[];
 }
 
+function looksLikeShellCommand(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed || /\*\*/.test(trimmed) || /[:：]\s*$/.test(trimmed)) return false;
+  return /^(?:sudo\s+)?(?:[./~]|[a-z])[^\s]*(?:\s+.+)?$/.test(trimmed);
+}
+
 function parseReasoningCandidates(content: string): Candidate[] {
   const lines = content.split(/\r?\n/);
   const candidates: Candidate[] = [];
@@ -65,6 +71,17 @@ function parseReasoningCandidates(content: string): Candidate[] {
       current = {
         command: numberedCandidateMatch[1] ?? "",
         description: numberedCandidateMatch[2] ?? "",
+        riskReason: ""
+      };
+      continue;
+    }
+
+    const numberedPlainCommandMatch = line.match(/^\d+\.\s*((?:sudo\s+)?(?:[./~]|[a-z])[^\s]*(?:\s+.+)?)$/);
+    if (numberedPlainCommandMatch && looksLikeShellCommand(numberedPlainCommandMatch[1] ?? "")) {
+      flush();
+      current = {
+        command: numberedPlainCommandMatch[1] ?? "",
+        description: "",
         riskReason: ""
       };
       continue;
@@ -214,6 +231,34 @@ export function extractAssistantContent(data: ChatResponse): string {
   throw new Error(`模型响应缺少可用文本内容。choice keys: ${choiceKeys}; message keys: ${messageKeys}`);
 }
 
+function extractCandidateContent(data: ChatResponse): string {
+  const choice = data.choices?.[0];
+  const message = choice?.message;
+  const content = message?.content;
+  const contentText = typeof content === "string"
+    ? content
+    : Array.isArray(content)
+      ? content
+        .map((part) => typeof part.text === "string" ? part.text : "")
+        .filter(Boolean)
+        .join("")
+      : "";
+  const reasoningText = typeof message?.reasoning_content === "string" ? message.reasoning_content : "";
+  const textChoice = typeof choice?.text === "string" ? choice.text : "";
+  const attempts = [contentText, textChoice, reasoningText].filter((value) => value.trim());
+
+  for (const attempt of attempts) {
+    try {
+      parseCandidates(attempt);
+      return attempt;
+    } catch {
+      continue;
+    }
+  }
+
+  return extractAssistantContent(data);
+}
+
 function needsFinalOnlyRetry(data: ChatResponse, responseMode: ChatOptions["responseMode"]): boolean {
   if (responseMode !== "candidate") return false;
   const choice = data.choices?.[0];
@@ -330,7 +375,7 @@ export async function chat(model: ModelConfig, userContent: string, options?: Ch
       });
       data = await performChatRequest(model, requestUrl, headers, timeoutMs, userContent, options, true);
     }
-    return extractAssistantContent(data);
+    return options?.responseMode === "candidate" ? extractCandidateContent(data) : extractAssistantContent(data);
   } catch (error) {
     if (error instanceof Error && (error.name === "AbortError" || error.message === "This operation was aborted")) {
       if (options?.responseMode === "candidate" && retryUserContent && retryUserContent !== userContent) {
@@ -338,7 +383,7 @@ export async function chat(model: ModelConfig, userContent: string, options?: Ch
           reason: "首次请求超时，自动切换为精简上下文重试一次。"
         });
         const data = await performChatRequest(model, requestUrl, headers, timeoutMs, retryUserContent, options, false);
-        return extractAssistantContent(data);
+        return extractCandidateContent(data);
       }
       throw new Error(`模型请求超时：${timeoutMs}ms 内没有收到响应。\n请求地址：${requestUrl}\n可以执行 q --model 编辑该模型，把超时时间调大，例如 30000 或 60000。`);
     }
@@ -360,7 +405,16 @@ export function parseCandidates(content: string): Candidate[] {
     }
     throw new Error("模型未返回可解析的 JSON 候选结果。");
   }
-  const parsed = JSON.parse(jsonText) as Candidate[] | CandidateEnvelope;
+  let parsed: Candidate[] | CandidateEnvelope;
+  try {
+    parsed = JSON.parse(jsonText) as Candidate[] | CandidateEnvelope;
+  } catch (error) {
+    const reasoningCandidates = parseReasoningCandidates(trimmed);
+    if (reasoningCandidates.length) {
+      return reasoningCandidates;
+    }
+    throw error;
+  }
   const source = Array.isArray(parsed)
     ? parsed
     : parsed.candidates

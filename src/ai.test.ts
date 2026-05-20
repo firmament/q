@@ -50,6 +50,18 @@ test("在编号列表草稿中提取候选命令", () => {
   assert.equal(candidates[2]?.command, "ls -lh");
 });
 
+test("在无反引号的编号命令草稿中提取候选命令", () => {
+  const candidates = parseCandidates(`
+1. sudo launchctl unload /Library/LaunchDaemons/com.zerotier.one.plist
+2. brew services stop zerotier-one
+3. sudo pkill -f "ZeroTier One"
+`);
+  assert.equal(candidates.length, 3);
+  assert.equal(candidates[0]?.command, "sudo launchctl unload /Library/LaunchDaemons/com.zerotier.one.plist");
+  assert.equal(candidates[1]?.command, "brew services stop zerotier-one");
+  assert.equal(candidates[2]?.description, "模型给出了候选命令草稿。");
+});
+
 test("模型请求超时时返回中文提示", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (_input, init) => new Promise((_resolve, reject) => {
@@ -275,6 +287,42 @@ test("候选命令在只有 reasoning_content 时会自动重试一次", async (
     }, "hello", { responseMode: "candidate" });
     assert.equal(content, "[{\"command\":\"ls\",\"description\":\"列出目录\"}]");
     assert.equal(callCount, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("候选命令遇到半截 JSON 时会回退到 reasoning 草稿恢复", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    choices: [{
+      finish_reason: "length",
+      message: {
+        content: "[\n  {\n    \"command\": \"sudo launchctl unload",
+        reasoning_content: `
+1. sudo launchctl unload /Library/LaunchDaemons/com.zerotier.one.plist
+2. brew services stop zerotier-one
+3. sudo pkill -f "ZeroTier One"
+`
+      }
+    }]
+  }), {
+    status: 200,
+    headers: { "content-type": "application/json" }
+  });
+  try {
+    const content = await chat({
+      name: "reasoning-fallback",
+      apiKey: "key",
+      baseUrl: "https://example.com/v1",
+      model: "demo",
+      timeoutMs: 100,
+      candidateCount: 3
+    }, "hello", { responseMode: "candidate" });
+    const candidates = parseCandidates(content);
+    assert.equal(candidates.length, 3);
+    assert.equal(candidates[0]?.command, "sudo launchctl unload /Library/LaunchDaemons/com.zerotier.one.plist");
+    assert.equal(candidates[2]?.command, "sudo pkill -f \"ZeroTier One\"");
   } finally {
     globalThis.fetch = originalFetch;
   }
