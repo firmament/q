@@ -180,7 +180,7 @@ export function renderListScreen<T>(screen: ListScreen<T>, selectedIndex = 0, ex
     const coloredRow = item.badge && color
       ? `${paint(`${prefix}${truncateText(item.label, labelWidth)}`, selected ? ANSI.blue : "", selected)}${paint(badge, toneColor(item.badgeTone), true)}`
       : paint(row, selected ? ANSI.blue : "", color && selected);
-    pushWrapped(lines, coloredRow, width);
+    lines.push(coloredRow);
     if (item.description) pushWrapped(lines, `  ${item.description}`, width);
     if (expanded && index === selectedIndex && item.detail) {
       for (const detailLine of item.detail.split("\n")) {

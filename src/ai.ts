@@ -255,6 +255,7 @@ async function performChatRequest(
     const requestBody = {
       model: model.model,
       messages: buildMessages(userContent, finalOnly),
+      enable_thinking: false,
       temperature: finalOnly ? 0 : 0.2,
       max_tokens: Math.min(700, Math.max(260, candidateCount * 140))
     };

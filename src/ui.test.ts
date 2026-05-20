@@ -149,3 +149,22 @@ test("成功确认时可关闭清屏", async () => {
   const clearOps = chunks.filter((chunk) => chunk.includes("\x1b[2J\x1b[H"));
   assert.equal(clearOps.length, 1);
 });
+
+test("选中长候选时不会让下一行串色", () => {
+  const output = renderListScreen({
+    title: "测试页面",
+    items: [
+      { label: "sudo zerotier-cli stop", badge: "●", badgeTone: "medium", value: "a" },
+      { label: "sudo launchctl unload /Library/LaunchDaemons/com.zerotier.one.plist", badge: "●", badgeTone: "medium", value: "b" },
+      { label: "sudo killall zerotier-one", badge: "●", badgeTone: "medium", value: "c" }
+    ],
+    help: [],
+    color: true
+  }, 1, false);
+
+  const lines = output.split("\n");
+  const thirdRow = lines.find((line) => line.includes("3. sudo killall zerotier-one"));
+  assert.ok(thirdRow);
+  assert.doesNotMatch(thirdRow ?? "", /^\x1b\[33m/);
+  assert.doesNotMatch(thirdRow ?? "", /^\x1b\[94m/);
+});
