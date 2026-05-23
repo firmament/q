@@ -9,11 +9,11 @@
 
 #### Scenario: 新增模型配置
 - **WHEN** 用户在配置首页按新增快捷键
-- **THEN** 系统进入模型配置表单，依次编辑配置名称、API Key、Base URL、模型名、超时时间和默认候选数量
+- **THEN** 系统先要求选择 provider 类型，再进入该 provider 对应的模型配置表单
 
 #### Scenario: 编辑模型配置
 - **WHEN** 用户选中已有模型并按编辑快捷键
-- **THEN** 系统进入带有当前值的模型配置表单，并允许修改后保存
+- **THEN** 系统进入带有当前值的模型配置表单，并允许修改后保存；CLI provider 与 HTTP provider 展示不同字段
 
 #### Scenario: 切换默认模型
 - **WHEN** 用户选中某个已有模型并按设为默认快捷键
@@ -24,27 +24,31 @@
 - **THEN** 系统展示确认提示，用户确认后删除该模型配置
 
 ### Requirement: 校验模型配置完整性
-系统 MUST 在模型配置界面中实时或提交时校验配置是否包含配置名称、Base URL、模型名和可用 API Key，并以页面状态或错误提示反馈给用户。
+系统 MUST 在模型配置界面中实时或提交时按 provider 类型校验配置完整性，并以页面状态或错误提示反馈给用户。
 
-#### Scenario: 配置不完整
-- **WHEN** 模型配置缺少 API Key 且环境变量也未提供 API Key
-- **THEN** 系统在配置首页将该模型标记为不完整，并在保存或测试时提示缺失 API Key
+#### Scenario: HTTP provider 配置不完整
+- **WHEN** HTTP provider 配置缺少 Base URL 或模型名
+- **THEN** 系统在配置首页将该模型标记为不完整，并在保存或测试时提示缺失字段
 
-#### Scenario: 配置完整
-- **WHEN** 模型配置包含 Base URL、模型名和可用 API Key
+#### Scenario: CLI provider 配置完整
+- **WHEN** CLI provider 配置包含配置名称、超时时间和默认候选数量
 - **THEN** 系统在配置首页将该模型标记为可用或待测试状态
 
 ## ADDED Requirements
 
 ### Requirement: 测试模型连接
-系统 SHALL 在模型配置界面提供连接测试能力，使用选中模型发送最小 OpenAI-compatible Chat Completions 请求，并展示成功或失败结果。
+系统 SHALL 在模型配置界面提供连接测试能力，并根据 provider 类型执行对应的最小请求。
 
-#### Scenario: 连接测试成功
-- **WHEN** 用户选中完整模型配置并触发测试连接且模型服务返回有效响应
+#### Scenario: HTTP 连接测试成功
+- **WHEN** 用户选中完整 HTTP provider 配置并触发测试连接且模型服务返回有效响应
+- **THEN** 系统展示测试成功状态
+
+#### Scenario: CLI 连接测试成功
+- **WHEN** 用户选中 CLI provider 并触发测试连接且本机 CLI 返回有效非交互结果
 - **THEN** 系统展示测试成功状态
 
 #### Scenario: 连接测试失败
-- **WHEN** 用户触发测试连接且服务返回错误或请求超时
+- **WHEN** 用户触发测试连接且服务返回错误、CLI 返回错误、请求超时或本机命令不存在
 - **THEN** 系统展示失败原因，并保持原配置不丢失
 
 ### Requirement: 保持配置文件兼容

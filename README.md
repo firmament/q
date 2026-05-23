@@ -20,6 +20,13 @@ q --model
 
 界面会以类似 Codex / Claude Code 的格式展示当前默认模型、已有模型、配置完整性和快捷键。
 
+当前支持 4 类 provider：
+
+- `OpenAI-compatible API`
+- `Claude Code CLI`
+- `Codex CLI`
+- `Gemini CLI`
+
 常用快捷键：
 
 - `↑↓`：选择模型
@@ -32,12 +39,26 @@ q --model
 
 新增或编辑模型时填写：
 
-- 配置名称：例如 `deepseek`
-- API Key：可以输入，也可以留空后用环境变量 `Q_API_KEY`
-- Base URL：例如 `https://api.openai.com/v1`
-- 模型名：例如 `gpt-4.1-mini`
-- 超时时间：默认 `15000`
-- 默认候选数量：默认 `3`
+- HTTP provider：
+  - 配置名称：例如 `deepseek`
+  - API Key：可以输入，也可以留空后用环境变量 `Q_API_KEY`
+  - Base URL：例如 `https://api.openai.com/v1`
+  - 模型名：例如 `gpt-4.1-mini`
+  - 超时时间：默认 `30000`
+  - 默认候选数量：默认 `3`
+- CLI provider：
+  - 配置名称：例如 `claude-default`
+  - 子模型名：可留空；留空时使用对应 CLI 的默认模型
+  - 超时时间：默认 `30000`
+  - 默认候选数量：默认 `3`
+
+CLI provider 的前置条件：
+
+- `Claude Code CLI` 依赖本机可直接执行 `claude`
+- `Codex CLI` 依赖本机可直接执行 `codex`
+- `Gemini CLI` 依赖本机可直接执行 `gemini`
+- 这三类 provider 都要求对应 CLI 已完成登录或本机认证
+- 它们不会读取 `Q_API_KEY`，认证由各自 CLI 自行管理
 
 配置文件位置：
 
@@ -67,6 +88,7 @@ q --trace explain "ls -la"
 如果没有安装 Shell 集成，`q` 会把最终选择的命令打印到 stdout。
 
 `--trace` 会把本次模型请求地址、请求体摘要和响应报文打印到 stderr，便于排查超时、非标准 JSON 返回和兼容性问题；默认关闭，且会对敏感字段脱敏。
+对于 CLI provider，`--trace` 会记录实际命令名、参数摘要、退出码，以及 stdout/stderr 摘要。
 在 `--trace` 模式下，候选成功确认后会保留当前 trace 输出和候选列表，方便继续查看成功返回内容。
 
 ## Shell 集成
@@ -139,6 +161,5 @@ q history
 
 ## 二期计划
 
-- 读取 Claude Code / Codex 的可复用 API 配置。
 - `q doctor` 检查 Shell 集成、模型配置和网络连通性。
 - `q fix` 读取上一条失败命令和错误输出，生成修复建议。

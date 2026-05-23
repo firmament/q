@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { stderr, stdout } from "node:process";
-import { chat, buildCommandPrompt, buildExplainPrompt, parseCandidates } from "./ai.js";
+import { chat, buildCommandPrompt, buildExplainPrompt, limitCandidates, parseCandidates } from "./ai.js";
 import { loadConfig, resolveDefaultModel, validateModel } from "./config.js";
 import { collectShellContext } from "./context.js";
 import { loadHistory, recordHistory } from "./history.js";
@@ -20,8 +20,8 @@ function usage(): string {
   q --trace "提示词"         生成候选命令并打印请求/响应报文
   q --print-command "提示词"  只输出最终选择命令，供 shell 集成使用
   q init <shell>              输出 shell 集成脚本：${supportedShells().join(", ")}
-  q --model                   交互式配置模型
-  q --trace --model           交互式配置模型，并在测试连接时打印报文
+  q --model                   交互式配置 HTTP / CLI provider
+  q --trace --model           交互式配置 HTTP / CLI provider，并在测试连接时打印报文
   q explain "命令"            解释命令
   q --trace explain "命令"    解释命令并打印请求/响应报文
   q history                   查看并复用历史命令
@@ -60,7 +60,7 @@ async function generate(prompt: string, trace?: ChatOptions): Promise<{ candidat
     retryUserContent: buildCommandPrompt(prompt, context, Math.min(model.candidateCount || 5, 3), true)
   });
   try {
-    return { candidates: parseCandidates(content).map(reviewCandidate), cwd: context.cwd };
+    return { candidates: limitCandidates(parseCandidates(content), model.candidateCount || 5).map(reviewCandidate), cwd: context.cwd };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(`${message}\n当前默认模型：${model.name}（${model.model}）\n可以执行 q --model 把默认模型切到更稳定遵守 JSON 输出的配置后重试。`);

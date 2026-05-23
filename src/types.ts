@@ -1,4 +1,5 @@
 export type RiskLevel = "low" | "medium" | "high";
+export type ModelProvider = "openai-http" | "claude-cli" | "codex-cli" | "gemini-cli";
 
 export interface Candidate {
   command: string;
@@ -15,9 +16,10 @@ export interface ReviewedCandidate extends Candidate {
 
 export interface ModelConfig {
   name: string;
+  provider: ModelProvider;
   apiKey?: string;
-  baseUrl: string;
-  model: string;
+  baseUrl?: string;
+  model?: string;
   timeoutMs: number;
   candidateCount: number;
 }

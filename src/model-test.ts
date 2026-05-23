@@ -1,5 +1,7 @@
 import { endpoint } from "./ai.js";
+import { runCliProvider } from "./cli-provider.js";
 import { resolveApiKey, validateModel } from "./config.js";
+import { isCliProvider } from "./model-provider.js";
 import type { ModelConfig } from "./types.js";
 import type { TraceOptions } from "./trace.js";
 import { traceLog } from "./trace.js";
@@ -12,7 +14,7 @@ export interface ModelTestResult {
 export async function testModelConnection(model: ModelConfig, trace?: TraceOptions): Promise<ModelTestResult> {
   if (process.env.Q_MOCK_RESPONSE) {
     traceLog(trace, "request", {
-      url: endpoint(model.baseUrl),
+      url: isCliProvider(model.provider) ? model.provider : endpoint(model.baseUrl!),
       timeoutMs: model.timeoutMs || 30000,
       model: model.model,
       mocked: true,
@@ -34,7 +36,17 @@ export async function testModelConnection(model: ModelConfig, trace?: TraceOptio
     return { ok: false, message: errors.join(" ") };
   }
 
-  const requestUrl = endpoint(model.baseUrl);
+  if (isCliProvider(model.provider)) {
+    try {
+      const content = await runCliProvider(model, "请只返回 pong。", "test", trace);
+      return { ok: true, message: content.trim() ? "连接测试成功。" : "连接成功，但输出为空。" };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return { ok: false, message };
+    }
+  }
+
+  const requestUrl = endpoint(model.baseUrl!);
   const apiKey = resolveApiKey(model);
   const headers: Record<string, string> = {
     "content-type": "application/json"

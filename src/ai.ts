@@ -1,5 +1,7 @@
 import type { Candidate, ModelConfig, ShellContext } from "./types.js";
 import { resolveApiKey, validateModel } from "./config.js";
+import { runCliProvider } from "./cli-provider.js";
+import { isCliProvider } from "./model-provider.js";
 import type { TraceOptions } from "./trace.js";
 import { traceLog } from "./trace.js";
 
@@ -139,6 +141,21 @@ export function endpoint(baseUrl: string): string {
   return `${trimmed}/v1/chat/completions`;
 }
 
+function providerSystemPrompt(provider: ModelConfig["provider"], finalOnly = false): string {
+  if (isCliProvider(provider)) {
+    const lines = [
+      "你是一个跨平台 Shell 命令助手。",
+      "不要执行命令，不要调用工具。",
+      "必须只输出最终结果，不要包含思考过程或推理步骤。"
+    ];
+    if (finalOnly) {
+      lines.push("这一次只允许输出最终答案。");
+    }
+    return lines.join("\n");
+  }
+  return systemPrompt(finalOnly);
+}
+
 function systemPrompt(finalOnly = false): string {
   const lines = [
     "你是一个跨平台 Shell 命令助手。",
@@ -270,9 +287,9 @@ function needsFinalOnlyRetry(data: ChatResponse, responseMode: ChatOptions["resp
   return !hasTextContent && hasReasoning && choice?.finish_reason === "length";
 }
 
-function buildMessages(userContent: string, finalOnly = false) {
+function buildMessages(model: ModelConfig, userContent: string, finalOnly = false) {
   const messages: Array<{ role: "system" | "user"; content: string }> = [
-    { role: "system", content: systemPrompt(finalOnly) },
+    { role: "system", content: providerSystemPrompt(model.provider, finalOnly) },
     { role: "user", content: userContent }
   ];
   if (finalOnly) {
@@ -299,7 +316,7 @@ async function performChatRequest(
     const candidateCount = model.candidateCount || 5;
     const requestBody = {
       model: model.model,
-      messages: buildMessages(userContent, finalOnly),
+      messages: buildMessages(model, userContent, finalOnly),
       enable_thinking: false,
       temperature: finalOnly ? 0 : 0.2,
       max_tokens: Math.min(700, Math.max(260, candidateCount * 140))
@@ -335,12 +352,12 @@ async function performChatRequest(
 export async function chat(model: ModelConfig, userContent: string, options?: ChatOptions): Promise<string> {
   if (process.env.Q_MOCK_RESPONSE) {
     traceLog(options, "request", {
-      url: endpoint(model.baseUrl),
+      url: isCliProvider(model.provider) ? model.provider : endpoint(model.baseUrl!),
       timeoutMs: model.timeoutMs || 30000,
       model: model.model,
       mocked: true,
       body: {
-        messages: buildMessages(userContent)
+        messages: buildMessages(model, userContent)
       }
     });
     traceLog(options, "response", {
@@ -357,7 +374,11 @@ export async function chat(model: ModelConfig, userContent: string, options?: Ch
     throw new Error(errors.join("\n"));
   }
 
-  const requestUrl = endpoint(model.baseUrl);
+  if (isCliProvider(model.provider)) {
+    return runCliProvider(model, userContent, options?.responseMode ?? "text", options);
+  }
+
+  const requestUrl = endpoint(model.baseUrl!);
   const timeoutMs = model.timeoutMs || 30000;
   const apiKey = resolveApiKey(model);
   const headers: Record<string, string> = {
@@ -438,4 +459,18 @@ export function parseCandidates(content: string): Candidate[] {
     throw new Error("模型返回的候选命令为空。");
   }
   return candidates;
+}
+
+export function limitCandidates(candidates: Candidate[], limit: number): Candidate[] {
+  if (!Number.isFinite(limit) || limit <= 0) return candidates;
+  const result: Candidate[] = [];
+  const seen = new Set<string>();
+  for (const candidate of candidates) {
+    const key = candidate.command.trim();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    result.push(candidate);
+    if (result.length >= limit) break;
+  }
+  return result;
 }

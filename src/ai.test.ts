@@ -1,7 +1,31 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { chmod, mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Writable } from "node:stream";
-import { buildCommandPrompt, chat, extractAssistantContent, parseCandidates } from "./ai.js";
+import { buildCommandPrompt, chat, extractAssistantContent, limitCandidates, parseCandidates } from "./ai.js";
+import { __cliProviderTest } from "./cli-provider.js";
+
+async function withFakeCli<T>(
+  name: "claude" | "codex" | "gemini",
+  script: string,
+  run: () => Promise<T>
+): Promise<T> {
+  const dir = await mkdtemp(join(tmpdir(), `q-ai-${name}-`));
+  const binDir = join(dir, "bin");
+  await mkdir(binDir, { recursive: true });
+  const scriptPath = join(binDir, name);
+  await writeFile(scriptPath, script, "utf8");
+  await chmod(scriptPath, 0o755);
+  const originalPath = process.env.PATH;
+  process.env.PATH = `${binDir}:${originalPath ?? ""}`;
+  try {
+    return await run();
+  } finally {
+    process.env.PATH = originalPath;
+  }
+}
 
 test("解析 JSON 候选数组", () => {
   const candidates = parseCandidates('[{"command":"ls","description":"列出文件","shell":"bash"}]');
@@ -62,6 +86,18 @@ test("在无反引号的编号命令草稿中提取候选命令", () => {
   assert.equal(candidates[2]?.description, "模型给出了候选命令草稿。");
 });
 
+test("候选命令会按配置数量去重并截断", () => {
+  const limited = limitCandidates([
+    { command: "ls", description: "1" },
+    { command: "pwd", description: "2" },
+    { command: "ls", description: "3" },
+    { command: "find .", description: "4" }
+  ], 2);
+  assert.equal(limited.length, 2);
+  assert.equal(limited[0]?.command, "ls");
+  assert.equal(limited[1]?.command, "pwd");
+});
+
 test("模型请求超时时返回中文提示", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (_input, init) => new Promise((_resolve, reject) => {
@@ -75,6 +111,7 @@ test("模型请求超时时返回中文提示", async () => {
     await assert.rejects(
       () => chat({
         name: "timeout",
+        provider: "openai-http",
         apiKey: "key",
         baseUrl: "https://example.com/v1",
         model: "demo",
@@ -104,6 +141,7 @@ test("缺少 API Key 时不发送 Authorization 请求头", async () => {
   try {
     const content = await chat({
       name: "local",
+      provider: "openai-http",
       baseUrl: "http://localhost:11434/v1",
       model: "llama3",
       timeoutMs: 100,
@@ -199,6 +237,7 @@ test("候选命令请求会降低默认输出 token 预算", async () => {
   try {
     await chat({
       name: "local",
+      provider: "openai-http",
       apiKey: "key",
       baseUrl: "https://example.com/v1",
       model: "demo",
@@ -229,6 +268,7 @@ test("trace 模式会打印脱敏后的请求与响应报文", async () => {
   try {
     await chat({
       name: "trace",
+      provider: "openai-http",
       apiKey: "secret-12345678",
       baseUrl: "https://example.com/v1",
       model: "demo",
@@ -279,6 +319,7 @@ test("候选命令在只有 reasoning_content 时会自动重试一次", async (
   try {
     const content = await chat({
       name: "retry",
+      provider: "openai-http",
       apiKey: "key",
       baseUrl: "https://example.com/v1",
       model: "demo",
@@ -313,6 +354,7 @@ test("候选命令遇到半截 JSON 时会回退到 reasoning 草稿恢复", asy
   try {
     const content = await chat({
       name: "reasoning-fallback",
+      provider: "openai-http",
       apiKey: "key",
       baseUrl: "https://example.com/v1",
       model: "demo",
@@ -373,6 +415,7 @@ test("候选命令首次超时后会用精简上下文重试", async () => {
     }, 3, true);
     const content = await chat({
       name: "retry-timeout",
+      provider: "openai-http",
       apiKey: "key",
       baseUrl: "https://example.com/v1",
       model: "demo",
@@ -391,4 +434,65 @@ test("候选命令首次超时后会用精简上下文重试", async () => {
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("CLI provider 会分发到 claude 子进程并解析 stream-json", async () => {
+  await withFakeCli("claude", "#!/bin/sh\nprintf '%s\n' '{\"type\":\"result\",\"text\":\"[{\\\"command\\\":\\\"pwd\\\",\\\"description\\\":\\\"显示当前目录\\\"}]\"}'\n", async () => {
+    const content = await chat({
+      name: "claude",
+      provider: "claude-cli",
+      timeoutMs: 1000,
+      candidateCount: 1
+    }, "hello", { responseMode: "candidate" });
+    const candidates = parseCandidates(content);
+    assert.equal(candidates[0]?.command, "pwd");
+  });
+});
+
+test("CLI provider trace 会记录命令与输出摘要", async () => {
+  const chunks: string[] = [];
+  const output = new Writable({
+    write(chunk, _encoding, callback) {
+      chunks.push(String(chunk));
+      callback();
+    }
+  });
+  await withFakeCli("gemini", "#!/bin/sh\nprintf '%s\n' '{\"text\":\"这是解释结果。\"}'\nprintf '%s\n' 'debug secret-token-123' >&2\n", async () => {
+    const content = await chat({
+      name: "gemini",
+      provider: "gemini-cli",
+      timeoutMs: 1000,
+      candidateCount: 1
+    }, "hello", { responseMode: "text", enabled: true, output });
+    assert.equal(content, "这是解释结果。");
+    const text = chunks.join("");
+    assert.match(text, /\[trace\] request/);
+    assert.match(text, /\[trace\] response/);
+    assert.match(text, /gemini/);
+  });
+});
+
+test("CLI 流式解析优先使用最终完成事件而不是冗长 delta", () => {
+  const deltaNine = JSON.stringify([
+    { command: "ls", description: "1" },
+    { command: "pwd", description: "2" },
+    { command: "find .", description: "3" },
+    { command: "ls", description: "4" },
+    { command: "pwd", description: "5" },
+    { command: "find .", description: "6" },
+    { command: "ls", description: "7" },
+    { command: "pwd", description: "8" },
+    { command: "find .", description: "9" }
+  ]);
+  const finalThree = JSON.stringify([
+    { command: "ls", description: "1" },
+    { command: "pwd", description: "2" },
+    { command: "find .", description: "3" }
+  ]);
+  const parsed = __cliProviderTest.parseJsonLines([
+    JSON.stringify({ type: "content-delta", delta: deltaNine }),
+    JSON.stringify({ type: "result", text: finalThree })
+  ].join("\n"));
+  const candidates = parseCandidates(parsed ?? "");
+  assert.equal(candidates.length, 3);
 });
